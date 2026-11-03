@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 回答核验卡 · 逐条查证据</title>
+<meta name="description" content="把一段 AI 回答拆成逐条论断，标注证据与结论，生成一张可以分享的核验卡。所有内容只在浏览器本地处理，不上传。">
+<style>
+:root {
+  color-scheme: light;
+  --canvas: #f2f4f3;
+  --surface: #ffffff;
+  --ink: #182c3c;
+  --muted: #596b78;
+  --line: #d3dde2;
+  --accent: #255f80;
+  --accent-soft: #e4edf2;
+  --ok: #1f6b4a;
+  --ok-soft: #e3f3ea;
+  --warn: #8a5a12;
+  --warn-soft: #fbf0dc;
+  --bad: #9a3030;
+  --bad-soft: #fbe6e6;
+  --neutral: #4a5b66;
+  --neutral-soft: #eef2f4;
+  --shadow: 0 1px 2px rgba(24, 44, 60, .06), 0 12px 32px rgba(24, 44, 60, .06);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 15px/1.65 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 40px 22px 72px; }
+h1, h2, h3, p { margin-top: 0; }
+a { color: var(--accent); }
+
+.site-head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; margin-bottom: 26px; }
+.kicker { margin: 0 0 8px; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .14em; }
+h1 { margin: 0; font-size: clamp(30px, 4.4vw, 44px); line-height: 1.15; letter-spacing: -.025em; }
+.lede { margin: 14px 0 0; max-width: 64ch; color: var(--muted); font-size: 16px; }
+.badge { flex: none; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0; }
+.step { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.step b { display: block; color: var(--accent); font-size: 12px; letter-spacing: .08em; }
+.step span { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+
+.panel { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.field { margin-bottom: 16px; }
+.field:last-child { margin-bottom: 0; }
+.field label { display: block; margin-bottom: 6px; font-weight: 650; }
+.opt { color: var(--muted); font-size: 12px; font-weight: 400; }
+input[type="text"], input[type="url"], input[type="date"], textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fbfcfc;
+  color: var(--ink);
+  font: 14px/1.6 ui-monospace, SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
+}
+textarea { resize: vertical; }
+input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+button, .file-btn { font: inherit; cursor: pointer; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 42px; padding: 0 16px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--surface); color: var(--ink);
+  font-weight: 600; text-decoration: none;
+}
+.btn:hover { border-color: #b9c8d0; }
+.btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.05); }
+.btn.ghost { background: transparent; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.hint { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+
+.summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0; }
+.stat { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.stat b { display: block; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }
+.verdict { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border-radius: 10px; background: var(--neutral-soft); color: var(--neutral); font-weight: 650; }
+.verdict[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.verdict[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.verdict[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+
+.section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.toolbar .btn { min-height: 38px; padding: 0 12px; font-size: 13px; }
+
+.legend { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.legend b { color: var(--ink); font-weight: 650; }
+
+.claim { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); margin-bottom: 12px; }
+.claim-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.claim-no { padding: 6px 8px; border-radius: 6px; background: var(--neutral-soft); color: var(--muted); font: 600 12px/1 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.status-pill { padding: 4px 10px; border-radius: 999px; background: var(--neutral-soft); color: var(--neutral); font-size: 12px; font-weight: 650; }
+.status-pill[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.status-pill[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.status-pill[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+.status-pill[data-tone="muted"] { background: #eef1f3; color: #6a7882; }
+.btn-del { margin-left: auto; padding: 4px 10px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; }
+.btn-del:hover { border-color: var(--line); color: var(--bad); }
+.claim-text { margin-bottom: 12px; }
+.status-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.status-btn { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 600; }
+.status-btn:hover { border-color: #b9c8d0; }
+.status-btn[aria-pressed="true"] { color: #fff; border-color: var(--neutral); background: var(--neutral); }
+.status-btn[aria-pressed="true"][data-status="supported"] { border-color: var(--ok); background: var(--ok); }
+.status-btn[aria-pressed="true"][data-status="partial"] { border-color: var(--warn); background: var(--warn); }
+.status-btn[aria-pressed="true"][data-status="wrong"] { border-color: var(--bad); background: var(--bad); }
+.evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.evidence-grid .field { margin-bottom: 0; }
+.field-url { grid-column: 1 / -1; }
+
+.card-section { margin-top: 36px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.vcard { padding: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+.vcard-head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.vcard-kicker { margin: 0 0 8px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .16em; }
+.vcard h2 { margin: 0; font-size: clamp(20px, 3vw, 28px); line-height: 1.3; letter-spacing: -.02em; }
+.vcard-meta { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.ring { flex: none; width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--tone-color, var(--accent)) calc(var(--pct, 0) * 1%), var(--line) 0); }
+.ring-inner { width: 84px; height: 84px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; text-align: center; }
+.ring b { display: block; font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ring small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+.vcard-verdict { margin: 18px 0; padding: 12px 16px; border-radius: 10px; background: var(--neutral-soft); color: var(--neutral); font-weight: 650; }
+.vcard-verdict[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.vcard-verdict[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.vcard-verdict[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+.vcard-claims { margin: 0; padding: 0; list-style: none; }
+.vclaim { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 14px 0; border-bottom: 1px dashed var(--line); }
+.vclaim:last-child { border-bottom: 0; }
+.vno { color: var(--muted); font: 600 12px/1.9 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.vclaim-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.vstatus { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--neutral-soft); color: var(--neutral); font-size: 11px; font-weight: 650; }
+.vstatus[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.vstatus[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.vstatus[data-tone="bad"] { background: var(--bad-soft); color: var(--bad); }
+.vstatus[data-tone="muted"] { background: #eef1f3; color: #6a7882; }
+.vtext { margin: 0; }
+.vevidence { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.vevidence a { word-break: break-all; }
+.vevidence q { quotes: "「" "」"; }
+.vnote { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.vempty { padding: 18px 0; color: var(--muted); }
+.vcard-foot { display: flex; justify-content: space-between; gap: 16px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+
+.site-foot { margin-top: 30px; color: var(--muted); font-size: 13px; }
+.site-foot p { margin: 0 0 6px; }
+
+#toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 20; max-width: min(92vw, 460px); padding: 10px 16px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 13px; box-shadow: var(--shadow); }
+#toast[hidden] { display: none; }
+
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+@media (max-width: 820px) {
+  .summary { grid-template-columns: repeat(2, 1fr); }
+  .verdict { grid-column: span 2; }
+  .evidence-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  main { padding: 26px 14px 54px; }
+  .site-head { display: block; }
+  .badge { display: inline-block; margin-top: 12px; }
+  .steps { grid-template-columns: 1fr; }
+  .row-2 { grid-template-columns: 1fr; }
+  .claim { padding: 14px; }
+  .vcard { padding: 20px; }
+  .vcard-head { display: block; }
+  .ring { margin-top: 16px; }
+  .vcard-foot { display: block; }
+  .vcard-foot span { display: block; margin-top: 4px; }
+}
+@media print {
+  body { background: #fff; }
+  .site-head, .steps, .input-panel, .summary, .claims-section, .card-actions, .site-foot { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .card-section { margin: 0; }
+  .vcard { padding: 0; border: 0; box-shadow: none; }
+  .vclaim { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="site-head">
+    <div>
+      <p class="kicker">ZAOVIBE / ANSWER VERIFIER</p>
+      <h1>AI 回答核验卡</h1>
+      <p class="lede">把一段 AI 回答拆成逐条论断，逐条标注证据与结论，生成一张可以分享的核验卡。所有内容只在浏览器本地处理，不上传。</p>
+    </div>
+    <span class="badge">单文件 · 本地处理 · MIT</span>
+  </header>
+
+  <div class="steps" aria-label="使用步骤">
+    <div class="step"><b>01 / 拆论断</b><span>按句末标点和换行拆分，可手动增删。</span></div>
+    <div class="step"><b>02 / 逐条核验</b><span>五种结论，附来源链接、原文摘录和备注。</span></div>
+    <div class="step"><b>03 / 出核验卡</b><span>汇总已核验比例，复制 Markdown 或打印成 PDF。</span></div>
+  </div>
+
+  <section class="panel input-panel" aria-labelledby="input-title">
+    <h2 id="input-title" class="sr-only">输入 AI 回答</h2>
+    <div class="field">
+      <label for="question">问题 <span class="opt">可选</span></label>
+      <input id="question" type="text" placeholder="例如：下午喝咖啡会影响晚上睡眠吗？" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="answer">AI 回答正文</label>
+      <textarea id="answer" rows="7" spellcheck="false" placeholder="把 AI 的完整回答粘贴到这里。工具会按句末标点和换行拆成逐条论断。"></textarea>
+    </div>
+    <div class="row-2">
+      <div class="field">
+        <label for="model">模型 / 来源 <span class="opt">可选</span></label>
+        <input id="model" type="text" placeholder="例如：某个模型 · 2026-11-03" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="date">核验日期 <span class="opt">可选</span></label>
+        <input id="date" type="date">
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="parse" type="button">拆成论断</button>
+      <button class="btn" id="example" type="button">载入示例</button>
+      <button class="btn ghost" id="clear" type="button">清空</button>
+      <label class="btn ghost file-btn" for="importFile">导入 JSON</label>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
+    <p class="hint">工具不联网，也不保存输入；关闭页面即清空。核验结论由你填写，工具不自动判断真假。</p>
+  </section>
+
+  <div class="summary" id="summary" hidden aria-live="polite">
+    <div class="stat"><b id="s-total">0</b><span>论断</span></div>
+    <div class="stat"><b id="s-checked">0</b><span>已核验</span></div>
+    <div class="stat"><b id="s-evidence">0</b><span>附证据</span></div>
+    <div class="stat"><b id="s-wrong">0</b><span>与证据冲突</span></div>
+    <p class="verdict" id="s-verdict">尚未开始核验</p>
+  </div>
+
+  <section class="claims-section" id="claimsSection" hidden aria-labelledby="claims-title">
+    <div class="section-head">
+      <h2 id="claims-title">逐条核验</h2>
+      <div class="toolbar">
+        <button class="btn" id="addClaim" type="button">添加论断</button>
+      </div>
+    </div>
+    <p class="legend"><b>待核验</b> 还没查 · <b>有证据支持</b> 来源可靠且与论断一致 · <b>部分支持</b> 方向对但数字/范围/条件需修正 · <b>未找到证据</b> 查过但没有可靠来源 · <b>与证据冲突</b> 来源说法与论断相反</p>
+    <div id="claimList"></div>
+  </section>
+
+  <section class="card-section" id="cardSection" hidden aria-labelledby="card-title">
+    <div class="section-head">
+      <h2 id="card-title">核验卡</h2>
+    </div>
+    <div class="card-actions">
+      <button class="btn primary" id="copyCard" type="button">复制核验卡</button>
+      <button class="btn" id="downloadMd" type="button">下载 Markdown</button>
+      <button class="btn" id="downloadJson" type="button">下载 JSON</button>
+      <button class="btn" id="printCard" type="button">打印 / 保存 PDF</button>
+    </div>
+    <article class="vcard" id="vcard"></article>
+  </section>
+
+  <footer class="site-foot">
+    <p>工具不发送网络请求，也不存储输入。核验结论为人工判断，不代替专业事实核查。</p>
+    <p>单文件源码即当前页面 HTML · MIT License · ZaoVibe</p>
+  </footer>
+</main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const STATUS = {
+  unverified: { label: "待核验", tone: "neutral" },
+  supported: { label: "有证据支持", tone: "ok" },
+  partial: { label: "部分支持", tone: "warn" },
+  unsupported: { label: "未找到证据", tone: "muted" },
+  wrong: { label: "与证据冲突", tone: "bad" }
+};
+const TONE_COLOR = {
+  ok: "var(--ok)",
+  warn: "var(--warn)",
+  bad: "var(--bad)",
+  neutral: "var(--accent)"
+};
+const $ = (id) => document.getElementById(id);
+let seq = 0;
+let updateTimer = 0;
+let toastTimer = 0;
+
+function todayIso() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function emptyState() {
+  return { question: "", model: "", date: todayIso(), answer: "", claims: [] };
+}
+
+let state = emptyState();
+
+function makeClaim(text) {
+  return { id: "c" + (++seq), text: text || "", status: "unverified", evidence: "", quote: "", note: "" };
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function splitClaims(raw) {
+  const claims = [];
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  for (const line of lines) {
+    let text = line.trim();
+    if (!text) continue;
+    text = text
+      .replace(/^#{1,6}\s*/, "")
+      .replace(/^([-*•]|\d+[.、)])\s+/, "")
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/__(.+?)__/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1（$2）")
+      .trim();
+    if (!text) continue;
+    const parts = text.split(/(?<=[。！？!?；;])\s*/u).map((part) => part.trim()).filter(Boolean);
+    for (const part of parts) {
+      const clean = part.replace(/\s+/g, " ").trim();
+      if (clean.length < 2) continue;
+      claims.push(makeClaim(clean));
+      if (claims.length >= 200) return claims;
+    }
+  }
+  return claims;
+}
+
+function summarize() {
+  const total = state.claims.length;
+  const counts = { supported: 0, partial: 0, unsupported: 0, wrong: 0, unverified: 0 };
+  let withEvidence = 0;
+  for (const claim of state.claims) {
+    counts[claim.status] = (counts[claim.status] || 0) + 1;
+    if (claim.evidence.trim() || claim.quote.trim()) withEvidence++;
+  }
+  const checked = total - counts.unverified;
+  const coverage = total ? Math.round((checked / total) * 100) : 0;
+  const evidenceRate = checked ? Math.round((withEvidence / checked) * 100) : 0;
+  const supportedLike = counts.supported + counts.partial;
+  let verdict = "先拆出论断";
+  let tone = "neutral";
+  if (total && checked === 0) {
+    verdict = "尚未开始核验";
+  } else if (counts.wrong > 0) {
+    verdict = "存在与证据冲突的说法";
+    tone = "bad";
+  } else if (checked < total) {
+    verdict = "部分论断已核验";
+    tone = "warn";
+  } else if (checked > 0 && evidenceRate >= 80 && supportedLike / checked >= 0.8) {
+    verdict = "证据较充分";
+    tone = "ok";
+  } else if (checked > 0) {
+    verdict = "证据不足，谨慎引用";
+    tone = "warn";
+  }
+  return { total, counts, checked, withEvidence, coverage, evidenceRate, verdict, tone };
+}
+
+function autoSize(el) {
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 320) + "px";
+}
+
+function claimMarkup(claim, index) {
+  const st = STATUS[claim.status] || STATUS.unverified;
+  const n = index + 1;
+  return `<article class="claim" data-id="${claim.id}">
+    <div class="claim-head">
+      <span class="claim-no">${String(n).padStart(2, "0")}</span>
+      <span class="status-pill" data-tone="${st.tone}">${st.label}</span>
+      <button class="btn-del" type="button" aria-label="删除第 ${n} 条论断">删除</button>
+    </div>
+    <label class="sr-only" for="text-${claim.id}">第 ${n} 条论断</label>
+    <textarea id="text-${claim.id}" class="claim-text" rows="2" spellcheck="false">${esc(claim.text)}</textarea>
+    <div class="status-row" role="group" aria-label="第 ${n} 条论断的核验结论">
+      ${Object.entries(STATUS).map(([key, s]) => `<button type="button" class="status-btn" data-status="${key}" aria-pressed="${claim.status === key}">${s.label}</button>`).join("")}
+    </div>
+    <div class="evidence-grid">
+      <div class="field field-url">
+        <label for="url-${claim.id}">证据链接 <span class="opt">可选</span></label>
+        <input id="url-${claim.id}" class="evidence-url" type="url" inputmode="url" placeholder="https://..." value="${esc(claim.evidence)}">
+      </div>
+      <div class="field">
+        <label for="quote-${claim.id}">证据摘录 <span class="opt">可选</span></label>
+        <textarea id="quote-${claim.id}" class="evidence-quote" rows="2" placeholder="来源里的关键句">${esc(claim.quote)}</textarea>
+      </div>
+      <div class="field">
+        <label for="note-${claim.id}">备注 <span class="opt">可选</span></label>
+        <input id="note-${claim.id}" class="note" type="text" placeholder="例如：来源为二手转述" value="${esc(claim.note)}">
+      </div>
+    </div>
+  </article>`;
+}
+
+function renderClaims() {
+  $("claimList").innerHTML = state.claims.map(claimMarkup).join("");
+  document.querySelectorAll("#claimList textarea").forEach(autoSize);
+}
+
+function claimFrom(el) {
+  const card = el.closest(".claim");
+  if (!card) return null;
+  return state.claims.find((claim) => claim.id === card.dataset.id) || null;
+}
+
+function renderSummary(s) {
+  $("s-total").textContent = s.total;
+  $("s-checked").textContent = s.checked;
+  $("s-evidence").textContent = s.withEvidence;
+  $("s-wrong").textContent = s.counts.wrong;
+  const verdict = $("s-verdict");
+  verdict.textContent = s.verdict;
+  verdict.dataset.tone = s.tone;
+}
+
+function renderCard(s) {
+  const question = state.question || "未填写问题";
+  const meta = [state.model || "未标注模型", state.date || "未填写日期"].join(" · ");
+  const claimsHtml = state.claims.length
+    ? state.claims.map((claim, index) => {
+        const st = STATUS[claim.status] || STATUS.unverified;
+        const url = safeUrl(claim.evidence);
+        const host = url ? new URL(url).hostname : "";
+        const evidence = [
+          url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host)}</a>` : "",
+          claim.quote.trim() ? `<q>${esc(claim.quote.trim())}</q>` : ""
+        ].filter(Boolean).join(" ");
+        return `<li class="vclaim" data-tone="${st.tone}">
+          <span class="vno">${String(index + 1).padStart(2, "0")}</span>
+          <div>
+            <div class="vclaim-head"><span class="vstatus" data-tone="${st.tone}">${st.label}</span></div>
+            <p class="vtext">${esc(claim.text)}</p>
+            ${evidence ? `<p class="vevidence">${evidence}</p>` : ""}
+            ${claim.note.trim() ? `<p class="vnote">备注：${esc(claim.note.trim())}</p>` : ""}
+          </div>
+        </li>`;
+      }).join("")
+    : '<li class="vempty">还没有论断。先在上方粘贴回答并点击“拆成论断”。</li>';
+  $("vcard").innerHTML = `
+    <div class="vcard-head">
+      <div>
+        <p class="vcard-kicker">ZAOVIBE · AI 回答核验卡</p>
+        <h2>${esc(question)}</h2>
+        <p class="vcard-meta">${esc(meta)}</p>
+      </div>
+      <div class="ring" style="--pct:${s.coverage};--tone-color:${TONE_COLOR[s.tone] || TONE_COLOR.neutral}" role="img" aria-label="已核验 ${s.coverage}%">
+        <div class="ring-inner"><div><b>${s.coverage}%</b><small>已核验</small></div></div>
+      </div>
+    </div>
+    <p class="vcard-verdict" data-tone="${s.tone}">${esc(s.verdict)}</p>
+    <ol class="vcard-claims">${claimsHtml}</ol>
+    <div class="vcard-foot">
+      <span>核验结论为人工判断，不代替专业事实核查。</span>
+      <span>本地生成 · 未上传 · ${esc(state.date || todayIso())}</span>
+    </div>`;
+}
+
+function updateAll() {
+  const s = summarize();
+  renderSummary(s);
+  renderCard(s);
+}
+
+function scheduleUpdate() {
+  clearTimeout(updateTimer);
+  updateTimer = setTimeout(updateAll, 120);
+}
+
+function showWorkspace() {
+  $("summary").hidden = false;
+  $("claimsSection").hidden = false;
+  $("cardSection").hidden = false;
+}
+
+function readInputs() {
+  state.question = $("question").value.trim();
+  state.model = $("model").value.trim();
+  state.date = $("date").value;
+  state.answer = $("answer").value;
+}
+
+function toast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+function mdCell(value) {
+  return String(value).replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+}
+
+function buildMarkdown() {
+  const s = summarize();
+  const meta = [state.model || "未标注模型", state.date || "未填写日期"].join(" · ");
+  const rows = state.claims.map((claim, index) => {
+    const evidence = [
+      claim.evidence.trim() ? `[来源](${claim.evidence.trim()})` : "",
+      claim.quote.trim() ? `「${claim.quote.trim()}」` : "",
+      claim.note.trim() ? `备注：${claim.note.trim()}` : ""
+    ].filter(Boolean).join(" ");
+    return `| ${index + 1} | ${mdCell(claim.text)} | ${STATUS[claim.status].label} | ${mdCell(evidence || "—")} |`;
+  }).join("\n");
+  return `# AI 回答核验卡
+
+**问题**：${state.question || "未填写"}
+
+**来源**：${meta}
+
+**结论**：${s.verdict}。共 ${s.total} 条论断，已核验 ${s.checked} 条，${s.withEvidence} 条附有证据。
+
+| # | 论断 | 结论 | 证据 |
+| --- | --- | --- | --- |
+${rows}
+
+> 核验结论为人工判断，不代替专业事实核查。由 ZaoVibe 回答核验卡在本地生成。`;
+}
+
+function buildJson() {
+  return JSON.stringify({
+    tool: "zaovibe-answer-verifier",
+    version: 1,
+    generated_at: new Date().toISOString(),
+    question: state.question,
+    model: state.model,
+    date: state.date,
+    answer: state.answer,
+    summary: summarize(),
+    claims: state.claims
+  }, null, 2);
+}
+
+function download(name, content, type) {
+  const blob = new Blob([content], { type });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(label + "已复制。");
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+    toast(label + "已复制。");
+  }
+}
+
+function stamp() {
+  return (state.date || todayIso()).replace(/-/g, "");
+}
+
+$("parse").addEventListener("click", () => {
+  readInputs();
+  if (!state.answer.trim()) {
+    toast("先粘贴一段 AI 回答。");
+    $("answer").focus();
+    return;
+  }
+  if (state.claims.length && !confirm("重新拆分会清空当前的核验标记，继续吗？")) return;
+  state.claims = splitClaims(state.answer);
+  if (!state.claims.length) {
+    toast("没有拆出可用论断，请检查回答正文。");
+    return;
+  }
+  renderClaims();
+  showWorkspace();
+  updateAll();
+  $("claimsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+$("example").addEventListener("click", () => {
+  state = emptyState();
+  state.question = "下午喝咖啡会影响晚上睡眠吗？";
+  state.model = "示例模型";
+  state.date = todayIso();
+  state.answer = `咖啡因的半衰期大约是 5 小时，下午 2 点喝下的咖啡，到晚上 8 点体内仍剩约一半。
+对大多数成年人来说，这个剂量不会明显影响入睡，但会增加夜间醒来的次数。
+咖啡因会抑制深度睡眠，即使总睡眠时间不变，睡眠质量也可能下降。
+对咖啡因敏感的人，建议在中午之后减少或停止摄入咖啡因。`;
+  state.claims = splitClaims(state.answer);
+  const sample = [
+    { status: "supported", evidence: "https://www.sleepfoundation.org/nutrition/caffeine-and-sleep", quote: "示例摘录：咖啡因的半衰期约为五小时。", note: "以来源原文为准。" },
+    { status: "unsupported", evidence: "", quote: "", note: "未找到直接支持“大多数成年人”的剂量与人群数据。" },
+    { status: "supported", evidence: "https://www.sleepfoundation.org/nutrition/caffeine-and-sleep", quote: "示例摘录：咖啡因可能减少深度睡眠。", note: "以来源原文为准。" },
+    { status: "partial", evidence: "", quote: "", note: "建议方向合理，但“中午之后”没有统一标准。" }
+  ];
+  sample.forEach((item, index) => {
+    if (state.claims[index]) Object.assign(state.claims[index], item);
+  });
+  $("question").value = state.question;
+  $("model").value = state.model;
+  $("date").value = state.date;
+  $("answer").value = state.answer;
+  renderClaims();
+  showWorkspace();
+  updateAll();
+  toast("已载入示例：示例结论仅用于演示。");
+});
+
+$("clear").addEventListener("click", () => {
+  if (!confirm("清空问题、回答和全部核验标记？")) return;
+  state = emptyState();
+  $("question").value = "";
+  $("model").value = "";
+  $("date").value = todayIso();
+  $("answer").value = "";
+  $("claimList").innerHTML = "";
+  $("summary").hidden = true;
+  $("claimsSection").hidden = true;
+  $("cardSection").hidden = true;
+  toast("已清空。");
+});
+
+$("addClaim").addEventListener("click", () => {
+  state.claims.push(makeClaim(""));
+  renderClaims();
+  updateAll();
+  const last = $("claimList").lastElementChild;
+  if (last) {
+    const area = last.querySelector(".claim-text");
+    area.focus();
+    autoSize(area);
+  }
+});
+
+$("claimList").addEventListener("click", (event) => {
+  const statusBtn = event.target.closest(".status-btn");
+  if (statusBtn) {
+    const claim = claimFrom(event.target);
+    if (!claim) return;
+    claim.status = statusBtn.dataset.status;
+    const card = statusBtn.closest(".claim");
+    const pill = card.querySelector(".status-pill");
+    const st = STATUS[claim.status];
+    pill.dataset.tone = st.tone;
+    pill.textContent = st.label;
+    card.querySelectorAll(".status-btn").forEach((btn) => btn.setAttribute("aria-pressed", String(btn === statusBtn)));
+    updateAll();
+    return;
+  }
+  const del = event.target.closest(".btn-del");
+  if (del) {
+    const claim = claimFrom(event.target);
+    if (!claim) return;
+    state.claims = state.claims.filter((item) => item !== claim);
+    renderClaims();
+    updateAll();
+  }
+});
+
+$("claimList").addEventListener("input", (event) => {
+  const claim = claimFrom(event.target);
+  if (!claim) return;
+  const el = event.target;
+  if (el.classList.contains("claim-text")) claim.text = el.value;
+  else if (el.classList.contains("evidence-url")) claim.evidence = el.value.trim();
+  else if (el.classList.contains("evidence-quote")) claim.quote = el.value;
+  else if (el.classList.contains("note")) claim.note = el.value;
+  else return;
+  if (el.tagName === "TEXTAREA") autoSize(el);
+  scheduleUpdate();
+});
+
+$("copyCard").addEventListener("click", () => copyText(buildMarkdown(), "核验卡"));
+$("downloadMd").addEventListener("click", () => download("answer-verification-card-" + stamp() + ".md", buildMarkdown(), "text/markdown;charset=utf-8"));
+$("downloadJson").addEventListener("click", () => download("answer-verification-card-" + stamp() + ".json", buildJson(), "application/json;charset=utf-8"));
+$("printCard").addEventListener("click", () => window.print());
+
+$("importFile").addEventListener("change", async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || !Array.isArray(data.claims)) throw new Error("缺少 claims 数组");
+    state = emptyState();
+    state.question = String(data.question || "");
+    state.model = String(data.model || "");
+    state.date = String(data.date || todayIso());
+    state.answer = String(data.answer || "");
+    state.claims = data.claims.map((claim) => ({
+      id: "c" + (++seq),
+      text: String(claim.text || ""),
+      status: STATUS[claim.status] ? claim.status : "unverified",
+      evidence: String(claim.evidence || ""),
+      quote: String(claim.quote || ""),
+      note: String(claim.note || "")
+    }));
+    $("question").value = state.question;
+    $("model").value = state.model;
+    $("date").value = state.date;
+    $("answer").value = state.answer;
+    renderClaims();
+    showWorkspace();
+    updateAll();
+    toast("已导入 " + state.claims.length + " 条论断。");
+  } catch (error) {
+    toast("导入失败：" + (error.message || "文件格式不正确"));
+  } finally {
+    event.target.value = "";
+  }
+});
+
+$("date").value = todayIso();
+updateAll();
+</script>
+</body>
+</html>
