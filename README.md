@@ -33,6 +33,12 @@
 - 导出的 JSON 可以再次导入，继续核验。
 - 核验结论为人工判断，不代替专业事实核查。
 
+## 配套阅读与社区
+
+- 配套方法说明：[AI 回答怎么核验？用一张核验卡逐条查证据](https://www.zaogesha.com/p/102/)
+- 相关实战合集：[AI 核验、安全边界与内容增长](https://www.zaogesha.com/topics/3/)（含 PDF 核对、调研防错引用与提示注入识别）
+- 项目发起社区：[造个啥（zaogesha.com）](https://www.zaogesha.com/) — 面向 AI 创作者与构建者的可复现过程社区
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
